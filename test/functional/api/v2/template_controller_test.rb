@@ -13,6 +13,32 @@ module Api
         assert_response :success
       end
 
+      test "should preview changes between git branches" do
+        Dir.mktmpdir do |repo|
+          git = Git.init(repo, :initial_branch => 'base')
+          git.config('user.name', 'Foreman Templates tests')
+          git.config('user.email', 'foreman-templates@example.test')
+          template = File.join(repo, 'test.erb')
+          File.write(template, "before\n")
+          git.add
+          git.commit('initial template')
+          git.branch('candidate').checkout
+          File.write(template, "after\n")
+          git.add
+          git.commit('update template')
+
+          post :preview, params: { 'repo' => repo, 'base_branch' => 'base', 'branch' => 'candidate' }
+
+          assert_response :success
+          result = JSON.parse(@response.body)['message']
+          assert_equal 'base', result['base_branch']
+          assert_equal 'candidate', result['branch']
+          assert_includes result['diff'], '-before'
+          assert_includes result['diff'], '+after'
+          refute result['truncated']
+        end
+      end
+
       test "should export to filesystem" do
         Dir.mktmpdir do |tmpdir|
           post :export, params: { 'repo' => tmpdir, 'metadata_export_mode' => 'keep' }
